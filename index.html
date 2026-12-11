@@ -1,0 +1,196 @@
+
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#5146e5">
+  <title>ENCHAT</title>
+  <style>
+    *{box-sizing:border-box}
+    body{margin:0;font-family:Arial,sans-serif;background:#101326;color:white}
+    .app{max-width:480px;margin:auto;min-height:100vh;padding:20px}
+    h1{color:#9b91ff;text-align:center;font-size:36px}
+    .sub{text-align:center;color:#aaa;margin-bottom:28px}
+    .panel{background:#1c203b;padding:20px;border-radius:18px;margin:15px 0}
+    input,button{width:100%;padding:14px;margin:7px 0;border:0;border-radius:10px;font-size:15px}
+    input{background:#292e4d;color:white;outline:none}
+    button{background:#6558f5;color:white;font-weight:bold}
+    button.secondary{background:#353957}
+    #chatArea{display:none}
+    #messages{height:55vh;overflow:auto;padding:8px}
+    .msg{background:#30365a;padding:10px 13px;border-radius:13px;margin:8px 0;max-width:85%;overflow-wrap:anywhere}
+    .mine{background:#6257e9;margin-left:auto}
+    small{color:#bbb}
+    #status{color:#ffcf70;text-align:center;font-size:13px}
+    .row{display:flex;gap:7px}
+    .row input{flex:1;min-width:0}
+    .row button{width:auto;min-width:85px}
+  </style>
+</head>
+<body>
+<div class="app">
+  <h1>ENCHAT</h1>
+  <p class="sub">Connect • Chat • Together</p>
+  <p id="status"></p>
+
+  <section id="authArea" class="panel">
+    <h2>Selamat datang!</h2>
+    <input id="name" placeholder="Nama kamu (untuk daftar)">
+    <input id="email" type="email" placeholder="Email">
+    <input id="password" type="password" placeholder="Password">
+    <button id="signup">Daftar akun</button>
+    <button id="login" class="secondary">Masuk</button>
+  </section>
+
+  <section id="chatArea">
+    <div class="panel">
+      <div class="row">
+        <input id="searchEmail" type="email" placeholder="Email teman">
+        <button id="find">Cari</button>
+      </div>
+      <button id="logout" class="secondary">Keluar akun</button>
+    </div>
+    <div class="panel">
+      <h3 id="chatTitle">Pilih teman untuk mulai chat</h3>
+      <div id="messages"></div>
+      <div class="row">
+        <input id="messageInput" placeholder="Tulis pesan...">
+        <button id="send">Kirim</button>
+      </div>
+    </div>
+  </section>
+</div>
+
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-app.js";
+import {
+  getAuth, createUserWithEmailAndPassword, signInWithEmailAndPassword,
+  onAuthStateChanged, signOut
+} from "https://www.gstatic.com/firebasejs/11.0.2/firebase-auth.js";
+import {
+  getFirestore, doc, setDoc, getDoc, collection, query, where,
+  getDocs, addDoc, onSnapshot, orderBy, serverTimestamp
+} from "https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore.js";
+
+/* GANTI BAGIAN INI dengan firebaseConfig milikmu dari Firebase */
+const firebaseConfig = {
+  apiKey: "...",
+  authDomain: "...",
+  projectId: "...",
+  storageBucket: "...",
+  messagingSenderId: "...",
+  appId: "..."
+};
+
+const app = initializeApp(firebaseConfig);
+const auth = getAuth(app);
+const db = getFirestore(app);
+
+const $ = id => document.getElementById(id);
+const status = text => $("status").textContent = text;
+let currentUser = null;
+let currentChat = null;
+let stopMessages = null;
+
+$("signup").onclick = async () => {
+  try {
+    const name = $("name").value.trim();
+    const email = $("email").value.trim().toLowerCase();
+    const password = $("password").value;
+    if (!name) return status("Isi nama kamu dulu.");
+    const result = await createUserWithEmailAndPassword(auth,email,password);
+    await setDoc(doc(db,"users",result.user.uid),{
+      name,email,createdAt:serverTimestamp()
+    });
+    status("Akun berhasil dibuat!");
+  } catch(e) { status("Gagal daftar: " + e.message); }
+};
+
+$("login").onclick = async () => {
+  try {
+    await signInWithEmailAndPassword(
+      auth,$("email").value.trim().toLowerCase(),$("password").value
+    );
+    status("Berhasil masuk!");
+  } catch(e) { status("Gagal masuk: " + e.message); }
+};
+
+onAuthStateChanged(auth, user => {
+  currentUser = user;
+  $("authArea").style.display = user ? "none" : "block";
+  $("chatArea").style.display = user ? "block" : "none";
+  if (!user) {
+    currentChat = null;
+    if (stopMessages) stopMessages();
+    $("messages").innerHTML = "";
+    $("chatTitle").textContent = "Pilih teman untuk mulai chat";
+  } else {
+    status("Halo! Kamu sudah masuk ENCHAT.");
+  }
+});
+
+$("logout").onclick = () => signOut(auth);
+
+$("find").onclick = async () => {
+  try {
+    if (!currentUser) return;
+    const email = $("searchEmail").value.trim().toLowerCase();
+    if (!email || email === currentUser.email) return status("Masukkan email teman yang berbeda.");
+    const q = query(collection(db,"users"),where("email","==",email));
+    const result = await getDocs(q);
+    if (result.empty) return status("Akun teman tidak ditemukan.");
+    const friend = result.docs[0];
+    const members = [currentUser.uid,friend.id].sort();
+    const chatId = members.join("_");
+    const chatRef = doc(db,"chats",chatId);
+    const existing = await getDoc(chatRef);
+    if (!existing.exists()) {
+      await setDoc(chatRef,{members,createdAt:serverTimestamp()});
+    }
+    openChat(chatId,friend.data().name || email);
+    status("Chat siap!");
+  } catch(e) { status("Gagal mencari teman: " + e.message); }
+};
+
+function openChat(chatId, friendName) {
+  currentChat = chatId;
+  $("chatTitle").textContent = "Chat dengan " + friendName;
+  $("messages").innerHTML = "";
+  if (stopMessages) stopMessages();
+  const q = query(
+    collection(db,"chats",chatId,"messages"),
+    orderBy("createdAt","asc")
+  );
+  stopMessages = onSnapshot(q, snapshot => {
+    $("messages").innerHTML = "";
+    snapshot.forEach(item => {
+      const data = item.data();
+      const div = document.createElement("div");
+      div.className = "msg" + (data.senderId === currentUser.uid ? " mine" : "");
+      div.textContent = data.text;
+      $("messages").appendChild(div);
+    });
+    $("messages").scrollTop = $("messages").scrollHeight;
+  }, e => status("Gagal memuat pesan: " + e.message));
+}
+
+$("send").onclick = async () => {
+  try {
+    const text = $("messageInput").value.trim();
+    if (!currentChat) return status("Cari teman dulu.");
+    if (!text) return;
+    if (text.length > 5000) return status("Pesan terlalu panjang.");
+    await addDoc(collection(db,"chats",currentChat,"messages"),{
+      text,senderId:currentUser.uid,createdAt:serverTimestamp()
+    });
+    $("messageInput").value = "";
+  } catch(e) { status("Pesan gagal dikirim: " + e.message); }
+};
+
+$("messageInput").addEventListener("keydown", e => {
+  if (e.key === "Enter") $("send").click();
+});
+</script>
+</body>
+</html>
