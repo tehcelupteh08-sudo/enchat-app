@@ -1,0 +1,10 @@
+{
+  "name": "ENCHAT",
+  "short_name": "ENCHAT",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#101326",
+  "theme_color": "#5146e5",
+  "description": "Aplikasi chat ENCHAT",
+  "icons": []
+}
