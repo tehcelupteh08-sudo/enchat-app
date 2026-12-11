@@ -28,6 +28,8 @@
     .row button{width:auto;min-width:85px}
   </style>
 </head>
+  <link rel="manifest" href="./manifest.json">
+<meta name="theme-color" content="#5146e5">
 <body>
 <div class="app">
   <h1>ENCHAT</h1>
@@ -193,5 +195,10 @@ $("messageInput").addEventListener("keydown", e => {
   if (e.key === "Enter") $("send").click();
 });
 </script>
+  <script>
+if ("serviceWorker" in navigator) {
+  navigator.serviceWorker.register("./sw.js");
+}
+  </script>
 </body>
 </html>
